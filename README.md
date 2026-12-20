@@ -1,5 +1,8 @@
 # Monitor de Cotas em Tanques
 
+<img width="299" height="169" alt="Captura de tela 2026-12-20 024908" src="https://github.com/user-attachments/assets/8ea83809-9f3e-4805-94af-e4b74897b367" />
+
+
 Mostra quanto resta da sua cota de **Claude Code**, **Codex** e **Gemini** (Antigravity) em forma de tanques, dentro do T3 Code.
 
 > **Projeto não oficial.** Modificação independente da interface do [T3 Code](https://github.com/pingdotgg/t3code), sem afiliação, endosso ou manutenção da T3 Tools, Inc.
