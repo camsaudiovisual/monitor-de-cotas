@@ -10,6 +10,8 @@ import {
   cycleExhaustedLabel,
   formatCountdownPtBr,
   formatResetDateTimePtBr,
+  LOW_TANK_THRESHOLD_PERCENT,
+  miniCyclePercent,
   resolveMiniTankReading,
 } from "./calculations";
 import { setSelectedTankProvider } from "./storage";
@@ -23,7 +25,7 @@ export function UsageTanksMiniCard() {
   return (
     <ThreadDetailsSection
       headingId="thread-details-quota-tanks-heading"
-      title={gt`Cota da sessão`}
+      title={gt`Cotas`}
       showHeading
       separated={false}
       actions={
@@ -39,7 +41,7 @@ export function UsageTanksMiniCard() {
         </Link>
       }
     >
-      <div className="grid grid-cols-3 gap-1 px-0.5">
+      <div className="mx-auto grid w-full max-w-60 grid-cols-3 gap-1 px-0.5">
         {tanks.map((tank) => {
           const reading = resolveMiniTankReading(tank);
           const isBlocked = reading.mode === "cycle_blocked";
@@ -49,7 +51,14 @@ export function UsageTanksMiniCard() {
           const cycleRounded =
             tank.remainingPercent !== null ? Math.round(tank.remainingPercent) : null;
           const sessionRounded =
-            tank.shortWindow !== null ? Math.round(tank.shortWindow.remainingPercent) : null;
+            tank.shortWindow?.remainingPercent != null
+              ? Math.round(tank.shortWindow.remainingPercent)
+              : null;
+          const sideCycle = miniCyclePercent(tank);
+          const sideCycleRounded = sideCycle !== null ? Math.round(sideCycle) : null;
+          const isCycleLow =
+            sideCycleRounded !== null && sideCycleRounded <= LOW_TANK_THRESHOLD_PERCENT;
+          const cycleName = tank.cycleKind === "monthly" ? gt`mês` : gt`semana`;
           const resetMs = reading.resetsAt ? Date.parse(reading.resetsAt) : Number.NaN;
           const isRenewing = Number.isFinite(resetMs) && resetMs <= nowMs;
           const countdown = isRenewing ? null : formatCountdownPtBr(reading.resetsAt, nowMs);
@@ -62,13 +71,21 @@ export function UsageTanksMiniCard() {
                 ? "needs_attention"
                 : "balanced";
 
-          const tileAria = isBlocked
+          const awaitingLabel = isRenewing ? gt`aguardando leitura` : gt`sem leitura`;
+          const readingAria = isBlocked
             ? gt`${{ provider: tank.provider.name }}: ${{ status: blockedLabel ?? "" }} (0%). Abrir Estratégia de Uso`
             : reading.mode === "session" && rounded !== null
               ? gt`${{ provider: tank.provider.name }}: ${{ pct: rounded }}% restantes na sessão. Abrir Estratégia de Uso`
               : reading.mode === "cycle_fallback" && rounded !== null
                 ? gt`${{ provider: tank.provider.name }}: ${{ pct: rounded }}% restantes (${{ cycle: tank.cycleLabel }}). Abrir Estratégia de Uso`
-                : gt`${{ provider: tank.provider.name }}: sem leitura (${{ status: tank.statusLabel }}). Abrir Estratégia de Uso`;
+                : gt`${{ provider: tank.provider.name }}: ${{ status: awaitingLabel }}. Abrir Estratégia de Uso`;
+          const tileAria = [
+            readingAria,
+            sideCycleRounded !== null ? `${cycleName}: ${sideCycleRounded}%` : null,
+            countdown ? gt`Renova ${{ countdown }}` : null,
+          ]
+            .filter(Boolean)
+            .join(". ");
 
           return (
             <Tooltip key={tank.provider.id}>
@@ -79,7 +96,7 @@ export function UsageTanksMiniCard() {
                     hash="strategy"
                     onClick={() => setSelectedTankProvider(tank.provider.id)}
                     aria-label={tileAria}
-                    className="group relative flex min-w-0 cursor-pointer flex-col items-center gap-1 rounded-lg px-1 py-1.5 outline-none transition-colors hover:bg-black/[0.04] focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring active:bg-black/[0.07] dark:hover:bg-white/[0.06] dark:active:bg-white/[0.1]"
+                    className="relative flex min-w-0 cursor-pointer flex-col items-center gap-1 rounded-lg px-1 py-1.5 outline-none transition-colors hover:bg-black/[0.04] focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring active:bg-black/[0.07] dark:hover:bg-white/[0.06] dark:active:bg-white/[0.1]"
                   />
                 }
               >
@@ -93,21 +110,42 @@ export function UsageTanksMiniCard() {
                 <ProviderInstanceIcon
                   driverKind={tank.provider.driverKind}
                   displayName={tank.provider.name}
-                  className="size-3.5"
-                  iconClassName="size-3.5 text-foreground/85"
+                  className="size-5"
+                  iconClassName="size-5 text-foreground/85"
                   indicatorBackground="var(--popover)"
                 />
 
-                <TankVisual
-                  size="mini"
-                  providerName={tank.provider.name}
-                  remainingPercent={reading.remainingPercent}
-                  expectedRemainingPercent={null}
-                  status={visualStatus}
-                  palette={tank.provider.palette}
-                  cycleBlocked={isBlocked}
-                  decorative
-                />
+                <span className="relative">
+                  <TankVisual
+                    size="mini"
+                    providerName={tank.provider.name}
+                    remainingPercent={reading.remainingPercent}
+                    expectedRemainingPercent={null}
+                    status={visualStatus}
+                    palette={tank.provider.palette}
+                    cycleBlocked={isBlocked}
+                    decorative
+                  />
+                  {sideCycle !== null ? (
+                    <span
+                      aria-hidden
+                      className={cn(
+                        "absolute inset-y-0 left-full ml-1 w-1.5 overflow-hidden rounded-sm border bg-background/85",
+                        isCycleLow ? "border-destructive/75" : "border-border/80",
+                      )}
+                    >
+                      <span
+                        className="absolute inset-x-0 bottom-0"
+                        style={{
+                          height: `${sideCycle}%`,
+                          backgroundImage: isCycleLow
+                            ? "linear-gradient(var(--destructive), var(--destructive))"
+                            : `linear-gradient(to top, ${tank.provider.palette.deep}, ${tank.provider.palette.fill})`,
+                        }}
+                      />
+                    </span>
+                  ) : null}
+                </span>
 
                 {blockedLabel ? (
                   <span className="max-w-full text-center text-4xs leading-tight font-bold tracking-wide text-error-foreground uppercase">
@@ -128,9 +166,31 @@ export function UsageTanksMiniCard() {
                   {rounded !== null ? `${rounded}%` : "-"}
                 </span>
 
-                <span className="max-w-full truncate text-3xs leading-none text-muted-foreground group-hover:text-foreground">
-                  {tank.provider.shortName}
-                </span>
+                {countdown || isRenewing ? (
+                  <span className="text-center text-3xs leading-tight text-muted-foreground tabular-nums">
+                    {isRenewing ? (
+                      <T>Aguardando leitura</T>
+                    ) : (
+                      <>
+                        <span className="block">
+                          <T>renova</T>
+                        </span>
+                        <span className="block whitespace-nowrap">{countdown}</span>
+                      </>
+                    )}
+                  </span>
+                ) : null}
+
+                {sideCycleRounded !== null ? (
+                  <span
+                    className={cn(
+                      "text-3xs leading-none whitespace-nowrap tabular-nums",
+                      isCycleLow ? "font-semibold text-error-foreground" : "text-muted-foreground",
+                    )}
+                  >
+                    {cycleName} {sideCycleRounded}%
+                  </span>
+                ) : null}
               </TooltipTrigger>
 
               <TooltipPopup side="top" sideOffset={8}>
@@ -153,7 +213,7 @@ export function UsageTanksMiniCard() {
                   ) : null}
                   {isRenewing ? (
                     <span className="text-muted-foreground">
-                      <T>Renovando agora</T>
+                      <T>Já renovou. Aguardando nova leitura.</T>
                     </span>
                   ) : countdown ? (
                     <span className="text-muted-foreground tabular-nums">
@@ -173,6 +233,11 @@ export function UsageTanksMiniCard() {
                       {gt`${{ cycle: tank.cycleLabel }}: ${{ pct: cycleRounded }}% restantes · ${{ status: tank.statusLabel }}`}
                     </span>
                   ) : null}
+                  {tank.modelWindows.map((window) => (
+                    <span key={window.label} className="text-muted-foreground tabular-nums">
+                      {gt`${{ model: window.label }}: ${{ pct: Math.round(window.remainingPercent) }}% restantes na semana`}
+                    </span>
+                  ))}
                   <span className="pt-0.5 text-2xs text-muted-foreground/80">
                     <T>Clique para abrir Estratégia de Uso</T>
                   </span>

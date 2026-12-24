@@ -36,13 +36,16 @@ const EMPTY_TODAY_SPEND_MAP: ReadonlyMap<UsageProviderKind, TodaySpendReading> =
 
 function poolWindowToServerWindow(
   window: ReturnType<typeof displayLimitWindows>[number],
+  nowMs: number,
 ): ServerProviderUsageWindow {
   const memberWindow = window.members[0]?.window;
+  const resets = window.resets
+    .map((entry) => entry.member.window.resetsAt)
+    .filter((value): value is string => typeof value === "string")
+    .toSorted((a, b) => Date.parse(a) - Date.parse(b));
+  // One account's past reset must not mark the whole pool as awaiting a reading.
   const earliestReset =
-    window.resets
-      .map((entry) => entry.member.window.resetsAt)
-      .filter((value): value is string => typeof value === "string")
-      .toSorted((a, b) => Date.parse(a) - Date.parse(b))[0] ?? memberWindow?.resetsAt;
+    resets.find((value) => Date.parse(value) > nowMs) ?? resets[0] ?? memberWindow?.resetsAt;
 
   return {
     id: window.id,
@@ -103,7 +106,9 @@ function useBuiltTanks(options: {
     let live: LiveQuotaReading | null = null;
     const pool = poolByDriver.get(provider.driverKind);
     if (pool) {
-      const pooledWindows = displayLimitWindows(pool).map(poolWindowToServerWindow);
+      const pooledWindows = displayLimitWindows(pool).map((window) =>
+        poolWindowToServerWindow(window, nowMs),
+      );
       const planLabel =
         pool.accounts.find((account) => account.plan)?.plan ??
         rawPlanByProvider.get(provider.id) ??

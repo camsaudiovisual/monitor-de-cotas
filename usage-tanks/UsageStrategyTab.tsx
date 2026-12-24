@@ -100,6 +100,7 @@ export function UsageStrategyTab({
     selected.remainingPercent !== null && selected.remainingPercent <= LOW_TANK_THRESHOLD_PERCENT;
   const countdown = formatCountdownPtBr(selected.resetsAt, nowMs);
   const resetDateTime = formatResetDateTimePtBr(selected.resetsAt);
+  const shortRemaining = selected.shortWindow?.remainingPercent ?? null;
   const shortCountdown = selected.shortWindow
     ? formatCountdownPtBr(selected.shortWindow.resetsAt, nowMs)
     : null;
@@ -263,8 +264,8 @@ export function UsageStrategyTab({
               >
                 <LockIcon className="mt-0.5 size-4 shrink-0" aria-hidden />
                 <span>
-                  {selected.shortWindow ? (
-                    gt`O tanque está bloqueado até a renovação. ${{ short: selected.shortWindow.label }} ainda tem ${{ pct: Math.round(selected.shortWindow.remainingPercent) }}% restantes, mas a cota do ciclo está esgotada.`
+                  {selected.shortWindow && shortRemaining !== null ? (
+                    gt`O tanque está bloqueado até a renovação. ${{ short: selected.shortWindow.label }} ainda tem ${{ pct: Math.round(shortRemaining) }}% restantes, mas a cota do ciclo está esgotada.`
                   ) : (
                     <T>O tanque está bloqueado até a renovação do ciclo.</T>
                   )}
@@ -333,9 +334,9 @@ export function UsageStrategyTab({
                   <div
                     className="ease-drawer absolute inset-y-0 left-0 rounded-full transition-[width] duration-500 motion-reduce:transition-none"
                     style={{
-                      width: `${selected.shortWindow.remainingPercent}%`,
+                      width: `${shortRemaining ?? 0}%`,
                       backgroundColor:
-                        selected.shortWindow.remainingPercent <= LOW_TANK_THRESHOLD_PERCENT
+                        shortRemaining !== null && shortRemaining <= LOW_TANK_THRESHOLD_PERCENT
                           ? "var(--destructive)"
                           : selected.provider.palette.fill,
                     }}
@@ -344,12 +345,14 @@ export function UsageStrategyTab({
                 <span
                   className={cn(
                     "font-semibold tabular-nums",
-                    selected.shortWindow.remainingPercent <= LOW_TANK_THRESHOLD_PERCENT
+                    shortRemaining !== null && shortRemaining <= LOW_TANK_THRESHOLD_PERCENT
                       ? "text-error-foreground"
                       : "text-foreground",
                   )}
                 >
-                  {gt`${{ pct: Math.round(selected.shortWindow.remainingPercent) }}% restantes`}
+                  {shortRemaining !== null
+                    ? gt`${{ pct: Math.round(shortRemaining) }}% restantes`
+                    : gt`Aguardando leitura`}
                 </span>
                 {shortCountdown ? (
                   <span className="text-muted-foreground tabular-nums">· {shortCountdown}</span>

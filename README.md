@@ -1,6 +1,6 @@
 # Monitor de Cotas em Tanques
 
-<img width="299" height="169" alt="Captura de tela 2026-12-20 024908" src="https://github.com/user-attachments/assets/8ea83809-9f3e-4805-94af-e4b74897b367" />
+![Mini-card com a sessão, a semana e a renovação de cada provedor](docs/mini-card.png)
 
 
 Mostra quanto resta da sua cota de **Claude Code**, **Codex** e **Gemini** (Antigravity) em forma de tanques, dentro do T3 Code.
@@ -11,10 +11,12 @@ Mostra quanto resta da sua cota de **Claude Code**, **Codex** e **Gemini** (Anti
 
 ## O que faz
 
-- **Mini-card** no painel de detalhes da conversa, com a cota da sessão de cada provedor.
+- **Mini-card** no painel de detalhes da conversa, com a cota da sessão no tanque, a do ciclo na barra fina e o tempo até a renovação. Com 15% ou menos do ciclo, a barra e o percentual ficam vermelhos.
 - **Aba Estratégia** na página de uso: saldo do ciclo, ritmo diário recomendado, gasto do dia e próxima renovação.
 - **Alerta de cota esgotada**: se o ciclo semanal ou mensal zerar, o tanque aparece bloqueado, mesmo que a sessão ainda tenha saldo.
-- **Ajuste manual** quando não houver leitura automática. *Restaurar automático* desfaz.
+- **Leitura vencida**: depois da renovação, o monitor mostra "Aguardando leitura" até chegar um novo percentual.
+- **Limites por modelo** do Claude ao passar o mouse, quando o provedor os informa.
+- **Ajuste manual** quando não houver leitura automática. Expira na renovação informada, e *Restaurar automático* desfaz antes disso.
 
 O monitor reutiliza os dados que o T3 Code já carrega e não cria consultas periódicas próprias. Ajustes manuais ficam no `localStorage`. Ele não pede chaves nem senhas.
 

@@ -22,7 +22,6 @@ export interface TankProviderPalette {
 export interface TankProviderMeta {
   readonly id: TankProviderId;
   readonly name: string;
-  readonly shortName: string;
   readonly subtitle: string;
   readonly driverKind: ProviderDriverKind;
   readonly usageProviderKind: UsageProviderKind;
@@ -34,7 +33,6 @@ export const TANK_PROVIDERS: readonly TankProviderMeta[] = [
   {
     id: "claude",
     name: "Claude Code",
-    shortName: "Claude",
     subtitle: "Anthropic",
     driverKind: ProviderDriverKind.make("claudeAgent"),
     usageProviderKind: "claude",
@@ -48,7 +46,6 @@ export const TANK_PROVIDERS: readonly TankProviderMeta[] = [
   {
     id: "codex",
     name: "Codex",
-    shortName: "Codex",
     subtitle: "OpenAI",
     driverKind: ProviderDriverKind.make("codex"),
     usageProviderKind: "codex",
@@ -62,7 +59,6 @@ export const TANK_PROVIDERS: readonly TankProviderMeta[] = [
   {
     id: "antigravity",
     name: "Gemini",
-    shortName: "Gemini",
     subtitle: "Antigravity",
     driverKind: ProviderDriverKind.make("antigravity"),
     usageProviderKind: "antigravity",
@@ -94,6 +90,14 @@ export type ManualQuotaOverrideMap = Readonly<Partial<Record<TankProviderId, Man
 
 export interface ShortWindowReading {
   readonly label: string;
+  /** Null when the window already renewed and no newer reading arrived. */
+  readonly remainingPercent: number | null;
+  readonly resetsAt: string | null;
+}
+
+/** Weekly allowance of a single model, such as Claude's Opus-only limit. */
+export interface ModelWindowReading {
+  readonly label: string;
   readonly remainingPercent: number;
   readonly resetsAt: string | null;
 }
@@ -113,6 +117,7 @@ export interface LiveQuotaReading {
   readonly windowLabel: string | null;
   readonly planLabel: string | null;
   readonly shortWindow: ShortWindowReading | null;
+  readonly modelWindows: readonly ModelWindowReading[];
   readonly notice: string | null;
 }
 
@@ -133,6 +138,7 @@ export interface TankSnapshot {
   readonly statusLabel: string;
   readonly statusReason: string;
   readonly shortWindow: ShortWindowReading | null;
+  readonly modelWindows: readonly ModelWindowReading[];
   readonly todaySpend: TodaySpendReading;
   readonly planLabel: string | null;
   readonly windowLabel: string | null;

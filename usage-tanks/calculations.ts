@@ -5,6 +5,7 @@ import { m } from "../../i18n/messages";
 import type {
   LiveQuotaReading,
   ManualQuotaOverride,
+  ModelWindowReading,
   ShortWindowReading,
   TankCycleKind,
   TankProviderMeta,
@@ -22,7 +23,7 @@ export const MONTHLY_DAYS = 30;
 export const LOW_TANK_THRESHOLD_PERCENT = 15;
 export const SHORT_WINDOW_ATTENTION_PERCENT = 15;
 export const BEHIND_PACE_ATTENTION_DELTA = -15;
-export const SURPLUS_MONEY_ON_TABLE_DELTA = 2;
+export const SURPLUS_MONEY_ON_TABLE_DELTA = 10;
 
 const CYCLE_MONTHLY_LABEL = msg("Ciclo mensal");
 const CYCLE_SESSION_LABEL = msg("Janela curta");
@@ -30,6 +31,10 @@ const CYCLE_WEEKLY_LABEL = msg("Ciclo semanal");
 const STATUS_UNCONFIGURED_LABEL = msg("Sem leitura");
 const STATUS_UNCONFIGURED_REASON = msg(
   'Sem leitura automática disponível. Use "Ajustar leitura" para calibrar este tanque.',
+);
+const STATUS_AWAITING_LABEL = msg("Aguardando leitura");
+const STATUS_AWAITING_REASON = msg(
+  "O ciclo já renovou. O saldo aparece quando chegar uma nova leitura.",
 );
 const STATUS_ATTENTION_LABEL = msg("Pede atenção");
 const STATUS_QUOTA_EXHAUSTED_WEEKLY_LABEL = msg("Cota semanal esgotada");
@@ -66,6 +71,10 @@ const RENEWING_LABEL = msg("Renovando");
 export function clampPercent(value: number): number {
   if (!Number.isFinite(value)) return 0;
   return Math.max(0, Math.min(100, Math.round(value * 10) / 10));
+}
+
+function hasRenewed(resetsAt: string | null | undefined, nowMs: number): boolean {
+  return !!resetsAt && Date.parse(resetsAt) <= nowMs;
 }
 
 export function cycleDurationMs(
@@ -233,7 +242,10 @@ export function evaluateTankStatus(input: {
   return {
     status: "balanced",
     label: m(STATUS_BALANCED_LABEL),
-    reason: delta !== null ? m(STATUS_BALANCED_PACE_REASON) : m(STATUS_BALANCED_NO_RESET_REASON),
+    reason:
+      delta !== null
+        ? m(STATUS_BALANCED_PACE_REASON)
+        : m(STATUS_BALANCED_NO_RESET_REASON),
   };
 }
 
@@ -308,6 +320,19 @@ export function selectPrimaryAndShortWindows(
   return { primary, shortWindow };
 }
 
+function claudeModelWindows(
+  windows: readonly ServerProviderUsageWindow[],
+  primary: ServerProviderUsageWindow,
+): readonly ModelWindowReading[] {
+  return windows
+    .filter((w) => w !== primary && w.kind === "weekly" && w.id.startsWith("seven_day_"))
+    .map((w) => ({
+      label: w.label.replace(/^Weekly · /, ""),
+      remainingPercent: windowRemaining(w),
+      resetsAt: w.resetsAt ?? null,
+    }));
+}
+
 export function liveReadingFromWindows(
   providerId: TankProviderMeta["id"],
   windows: readonly ServerProviderUsageWindow[],
@@ -324,6 +349,7 @@ export function liveReadingFromWindows(
     windowLabel: primary.label || null,
     planLabel,
     shortWindow,
+    modelWindows: providerId === "claude" ? claudeModelWindows(windows, primary) : [],
     notice,
   };
 }
@@ -336,13 +362,17 @@ export function buildTankSnapshot(input: {
   readonly todaySpend: TodaySpendReading;
   readonly nowMs: number;
 }): TankSnapshot {
-  const { provider, live, readerNotice, manual, todaySpend, nowMs } = input;
+  const { provider, live, readerNotice, todaySpend, nowMs } = input;
+  // A manual reading describes one cycle, so it stops counting once that cycle renews.
+  const manual = hasRenewed(input.manual?.resetsAt, nowMs) ? null : input.manual;
   const useManual = manual !== null;
   const source = useManual ? "manual" : live !== null ? "live" : "none";
 
+  // After a renewal the last live percentage belongs to the previous cycle.
+  const awaitingReading = !useManual && hasRenewed(live?.resetsAt, nowMs);
   const remainingPercent = useManual
     ? clampPercent(manual.remainingPercent)
-    : live !== null
+    : live !== null && !awaitingReading
       ? clampPercent(live.remainingPercent)
       : null;
 
@@ -362,9 +392,10 @@ export function buildTankSnapshot(input: {
       ? Math.round((remainingPercent - expectedRemainingPercent) * 10) / 10
       : null;
 
-  const shortWindow: ShortWindowReading | null = useManual
+  const reportedShortWindow: ShortWindowReading | null = useManual
     ? manual.shortWindowRemainingPercent !== undefined &&
-      manual.shortWindowRemainingPercent !== null
+      manual.shortWindowRemainingPercent !== null &&
+      !hasRenewed(manual.shortWindowResetsAt, nowMs)
       ? {
           label: m(MANUAL_SHORT_WINDOW_LABEL),
           remainingPercent: clampPercent(manual.shortWindowRemainingPercent),
@@ -373,12 +404,23 @@ export function buildTankSnapshot(input: {
       : (live?.shortWindow ?? null)
     : (live?.shortWindow ?? null);
 
-  const statusEval = evaluateTankStatus({
-    remainingPercent,
-    expectedRemainingPercent,
-    shortWindowRemainingPercent: shortWindow?.remainingPercent ?? null,
-    cycleKind,
-  });
+  const shortWindow =
+    reportedShortWindow && hasRenewed(reportedShortWindow.resetsAt, nowMs)
+      ? { ...reportedShortWindow, remainingPercent: null }
+      : reportedShortWindow;
+
+  const statusEval = awaitingReading
+    ? {
+        status: "unconfigured" as const,
+        label: m(STATUS_AWAITING_LABEL),
+        reason: m(STATUS_AWAITING_REASON),
+      }
+    : evaluateTankStatus({
+        remainingPercent,
+        expectedRemainingPercent,
+        shortWindowRemainingPercent: shortWindow?.remainingPercent ?? null,
+        cycleKind,
+      });
 
   return {
     provider,
@@ -397,6 +439,7 @@ export function buildTankSnapshot(input: {
     statusLabel: statusEval.label,
     statusReason: statusEval.reason,
     shortWindow,
+    modelWindows: (live?.modelWindows ?? []).filter((w) => !hasRenewed(w.resetsAt, nowMs)),
     todaySpend,
     planLabel: live?.planLabel ?? null,
     windowLabel: useManual ? m(MANUAL_READING_LABEL) : (live?.windowLabel ?? null),
@@ -410,6 +453,11 @@ export interface MiniTankReading {
   readonly remainingPercent: number | null;
   readonly resetsAt: string | null;
   readonly isCritical: boolean;
+}
+
+/** Weekly or monthly balance shown beside the session tank; null when the tank already shows it. */
+export function miniCyclePercent(tank: TankSnapshot): number | null {
+  return tank.shortWindow !== null && !tank.cycleExhausted ? tank.remainingPercent : null;
 }
 
 /**
@@ -433,7 +481,7 @@ export function resolveMiniTankReading(tank: TankSnapshot): MiniTankReading {
       mode: "session",
       remainingPercent: remaining,
       resetsAt: tank.shortWindow.resetsAt,
-      isCritical: Math.round(remaining) <= SHORT_WINDOW_ATTENTION_PERCENT,
+      isCritical: remaining !== null && Math.round(remaining) <= SHORT_WINDOW_ATTENTION_PERCENT,
     };
   }
   if (tank.remainingPercent !== null) {

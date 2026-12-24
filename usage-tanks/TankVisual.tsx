@@ -35,10 +35,12 @@ export function TankVisual({
   status,
   palette,
   cycleLabel,
-  decorative = size !== "hero",
+  decorative: decorativeProp,
   cycleBlocked,
   className,
 }: TankVisualProps) {
+  // Not a parameter default: React Compiler cannot reorder the comparison.
+  const decorative = decorativeProp ?? size !== "hero";
   const gt = useGT();
   const level = remainingPercent !== null ? Math.max(0, Math.min(100, remainingPercent)) : 0;
   const hasLevel = remainingPercent !== null;

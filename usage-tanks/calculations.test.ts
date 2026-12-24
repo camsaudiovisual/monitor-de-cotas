@@ -7,6 +7,7 @@ import {
   evaluateTankStatus,
   formatCountdownPtBr,
   liveReadingFromWindows,
+  miniCyclePercent,
   resolveMiniTankReading,
 } from "./calculations";
 import { TANK_PROVIDER_BY_ID } from "./types";
@@ -458,6 +459,103 @@ describe("usage-tanks calculations", () => {
       remainingPercent: 0,
       resetsAt: weeklyReset,
       isCritical: true,
+    });
+  });
+
+  describe("low cycles and renewed windows", () => {
+    const at = (hours: number) => new Date(NOW + hours * 3_600_000).toISOString();
+    const tank = (input: {
+      readonly week: number;
+      readonly weekReset?: number;
+      readonly session: number;
+      readonly sessionReset?: number;
+      readonly model?: number;
+      readonly manual?: Parameters<typeof buildTankSnapshot>[0]["manual"];
+    }) =>
+      buildTankSnapshot({
+        provider: TANK_PROVIDER_BY_ID.claude,
+        live: liveReadingFromWindows(
+          "claude",
+          [
+            {
+              id: "five_hour",
+              kind: "session",
+              label: "Session",
+              usedPercent: 100 - input.session,
+              resetsAt: at(input.sessionReset ?? 2),
+            },
+            {
+              id: "seven_day",
+              kind: "weekly",
+              label: "Weekly",
+              usedPercent: 100 - input.week,
+              resetsAt: at(input.weekReset ?? 72),
+            },
+            ...(input.model === undefined
+              ? []
+              : [
+                  {
+                    id: "seven_day_opus",
+                    kind: "weekly" as const,
+                    label: "Opus",
+                    usedPercent: 100 - input.model,
+                    resetsAt: at(72),
+                  },
+                ]),
+          ],
+          "Max",
+          null,
+        ),
+        readerNotice: null,
+        manual: input.manual ?? null,
+        todaySpend: EMPTY_SPEND,
+        nowMs: NOW,
+      });
+
+    it("exposes a low week while the session is healthy", () => {
+      const low = tank({ week: 4, session: 77 });
+      expect(resolveMiniTankReading(low).remainingPercent).toBe(77);
+      expect(miniCyclePercent(low)).toBe(4);
+    });
+
+    it("keeps model-specific weeks apart from the main cycle", () => {
+      const withModel = tank({ week: 58, session: 77, model: 0 });
+      expect(withModel).toMatchObject({ remainingPercent: 58, cycleExhausted: false });
+      expect(withModel.modelWindows).toMatchObject([{ label: "Opus", remainingPercent: 0 }]);
+    });
+
+    it("drops percentages from a window that already renewed", () => {
+      const session = resolveMiniTankReading(tank({ week: 50, session: 5, sessionReset: -1 }));
+      expect(session).toMatchObject({ mode: "session", remainingPercent: null, isCritical: false });
+
+      const week = tank({ week: 0, weekReset: -1, session: 80 });
+      expect(week).toMatchObject({
+        remainingPercent: null,
+        cycleExhausted: false,
+        statusLabel: "Aguardando leitura",
+      });
+      expect(resolveMiniTankReading(week).remainingPercent).toBe(80);
+    });
+
+    it("expires a manual reading when its cycle renews", () => {
+      const manual = { remainingPercent: 12, cycleKind: "weekly" as const, updatedAt: at(-90) };
+      expect(
+        tank({ week: 90, session: 80, manual: { ...manual, resetsAt: at(-48) } }),
+      ).toMatchObject({ source: "live", remainingPercent: 90, manualOverride: null });
+      expect(
+        tank({ week: 90, session: 80, manual: { ...manual, resetsAt: at(48) } }),
+      ).toMatchObject({ source: "manual", remainingPercent: 12 });
+    });
+
+    it("needs 10 points of surplus to flag unused quota", () => {
+      const status = (remainingPercent: number) =>
+        evaluateTankStatus({
+          remainingPercent,
+          expectedRemainingPercent: 50,
+          shortWindowRemainingPercent: null,
+        }).status;
+      expect(status(59)).toBe("balanced");
+      expect(status(60)).toBe("money_on_table");
     });
   });
 });
